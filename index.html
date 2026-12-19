@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mempool Aquarium</title>
+<meta name="claude:search" content="A live aquarium of pending Ethereum transactions, presented like a public aquarium exhibit. Each unconfirmed transaction swims through a deep teal tank as a fish sized by the ETH it moves, transfers of 10 ETH or more are whales, and fish are eaten when a block includes their transaction. An enamel placard shows live counts, a species guide counts each kind of fish, and a feeding log lists recent blocks. A mempool visualizer and blockchain fish tank.">
+<meta name="description" content="Pending Ethereum transactions swim across a tank as fish, sized by the ETH they move. Whales are 10 ETH or more, and fish get eaten when their transaction lands in a block.">
+<meta name="theme-color" content="#03161b">
+<meta property="og:title" content="Mempool Aquarium">
+<meta property="og:description" content="Watch pending Ethereum transactions swim as fish and get eaten when a block lands.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f6a76'/%3E%3Cpath d='M5 16l-3-5v10z' fill='%23e6ece4'/%3E%3Cellipse cx='16' cy='16' rx='11' ry='7' fill='%23e6ece4'/%3E%3Ccircle cx='22' cy='14.5' r='1.8' fill='%2303161b'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--abyss:#03161b;--deep:#062a31;--ink:#e6f1ef;--mist:#93b9bd;--enamel:#e6ece4;--plate:#10262b;--pink:#f2546b;--rule:#1c4148}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--abyss);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+
+/* tank */
+#tankwrap{position:relative;height:min(84vh,820px);min-height:420px;background:var(--deep);border-bottom:10px solid #0a1d22}
+canvas{display:block;width:100%;height:100%;touch-action:manipulation}
+.exhibit{position:relative}
+#placard{position:absolute;left:max(3vw,16px);bottom:52px;width:min(380px,calc(100% - 32px));background:var(--enamel);color:var(--plate);border-radius:6px;padding:18px 20px 16px;box-shadow:0 2px 0 #b9c3ba,0 14px 30px #0008}
+#placard::before,#placard::after{content:"";position:absolute;top:9px;width:7px;height:7px;border-radius:50%;background:#9aa69c;box-shadow:inset 0 1px 1px #5c675e}
+#placard::before{left:9px}#placard::after{right:9px}
+h1{font-size:clamp(30px,4.2vw,44px);line-height:1.02;margin:0 0 8px;font-weight:800;font-stretch:125%;letter-spacing:-.01em}
+#placard p{margin:0;font-size:15px;line-height:1.45}
+.counts{display:flex;gap:22px;margin-top:14px;padding-top:12px;border-top:1px solid #c3ccc3}
+.counts div{font-size:13px;line-height:1.2}
+.counts strong{display:block;font-size:28px;font-weight:800;font-stretch:112%;font-variant-numeric:tabular-nums}
+#cEaten{color:#c8243d}
+#status{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;color:#46595b}
+#dot{flex:none;width:9px;height:9px;border-radius:50%;background:#9aa69c}
+#dot.live{background:#1fae8f;box-shadow:0 0 0 3px #1fae8f33}
+#dot.demo{background:#d99a1b}
+#tip{position:absolute;pointer-events:none;background:var(--enamel);color:var(--plate);border-radius:5px;padding:9px 12px;font-size:13px;line-height:1.45;max-width:250px;display:none;box-shadow:0 8px 20px #0007}
+#tip.pinned{pointer-events:auto}
+#tip b{font-size:17px;font-stretch:112%;display:block}
+#tip a{color:#0b6e7a;font-weight:600}
+#toast{position:absolute;left:50%;top:18px;translate:-50% 0;background:#03161be6;color:var(--ink);border:1px solid var(--pink);border-radius:5px;padding:7px 14px;font-size:15px;white-space:nowrap;opacity:0;transition:opacity .4s}
+#toast b{color:var(--pink)}
+#toast.on{opacity:1}
+
+/* below the tank */
+.band{padding-left:max(3vw,16px);padding-right:max(3vw,16px)}
+h2{font-size:22px;font-stretch:118%;font-weight:700;margin:0 0 4px;line-height:1.1}
+.lede{color:var(--mist);margin:0 0 16px;font-size:15px}
+#guide{padding-block:36px 8px}
+#species{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--enamel);color:var(--plate);border-radius:6px}
+#species figure{margin:0;padding:16px 18px 18px;border-left:1px solid #c3ccc3;display:grid;grid-template-rows:64px auto}
+#species figure:first-child{border-left:0}
+#species canvas{width:auto;height:auto;align-self:center}
+#species figcaption{font-size:14px;line-height:1.35;color:#3d5053}
+#species figcaption b{display:block;font-size:18px;font-stretch:115%;color:var(--plate)}
+#species figcaption span{display:block;margin-top:8px;font-size:13px}
+#species figcaption strong{font-size:22px;font-weight:800;color:var(--plate);font-variant-numeric:tabular-nums;margin-right:4px}
+@media(max-width:760px){#species{grid-template-columns:repeat(2,minmax(0,1fr))}#species figure:nth-child(3){border-left:0}#species figure:nth-child(n+3){border-top:1px solid #c3ccc3}}
+
+.lower{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:32px 5vw;padding-block:32px 48px}
+@media(max-width:760px){.lower{grid-template-columns:minmax(0,1fr)}}
+.blk{display:grid;grid-template-columns:7.2em minmax(0,1fr) 5.6em;gap:12px;align-items:center;font-size:14px;padding:7px 0;border-top:1px solid var(--rule);font-variant-numeric:tabular-nums}
+.blk:first-child{border-top:0}
+.bar{height:10px;background:#0c3138;border-radius:5px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--pink);border-radius:5px}
+.blk em{font-style:normal;color:var(--mist);text-align:end}
+#blocks:empty::after{content:"No feedings yet. A block lands about every 12 seconds.";color:var(--mist);font-size:14px}
+label{display:block;font-size:14px;color:var(--mist);margin-bottom:6px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+input{flex:1 1 220px;font:16px Archivo,system-ui,sans-serif;background:var(--abyss);color:var(--ink);border:1px solid var(--rule);border-radius:6px;padding:10px 12px;min-height:44px}
+button{font:600 16px Archivo,system-ui,sans-serif;background:var(--enamel);color:var(--plate);border:0;border-radius:6px;padding:0 18px;min-height:44px;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--rule)}
+:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+small{color:var(--mist);font-size:13px;display:block;margin-top:10px;max-width:60ch}
+
+@media(max-width:640px){
+  #tankwrap{height:62vh;min-height:360px;border-bottom:0}
+  #placard{position:static;width:auto;border-radius:0;box-shadow:none;padding-inline:16px}
+  #placard::before,#placard::after{display:none}
+  #toast{top:10px;font-size:14px}
+}
+</style>
+</head>
+<body>
+<main>
+<div class="exhibit">
+<div id="tankwrap">
+  <canvas id="tank" aria-label="Aquarium of pending Ethereum transactions"></canvas>
+  <div id="tip"></div>
+  <div id="toast"></div>
+</div>
+<section id="placard" aria-label="About this tank">
+  <h1>Mempool Aquarium</h1>
+  <p id="about">Every fish is an Ethereum transaction waiting for a block, sized by the ETH it moves. When a block includes it, it gets eaten.</p>
+  <div class="counts">
+    <div><strong id="cSwim">0</strong>swimming</div>
+    <div><strong id="cEth">0</strong>ETH in the tank</div>
+    <div><strong id="cEaten">0</strong>eaten</div>
+  </div>
+  <div id="status"><i id="dot"></i><span id="stxt">Connecting to Ethereum…</span></div>
+</section>
+</div>
+
+<section id="guide" class="band">
+  <h2>Species guide</h2>
+  <p class="lede">Size follows the ETH a transaction moves. Colour follows its tip: silver fish tipped little, gold ones paid to jump the queue.</p>
+  <div id="species"></div>
+</section>
+
+<section class="band lower">
+  <div>
+    <h2>Feeding log</h2>
+    <p class="lede">How many of each block's transactions were swimming here before it landed.</p>
+    <div id="blocks"></div>
+  </div>
+  <div>
+    <h2>Water supply</h2>
+    <p class="lede">The tank reads pending transactions from a WebSocket node. It only reads; nothing is signed or sent.</p>
+    <label for="ep">Node address</label>
+    <form class="row" id="epform">
+      <input id="ep" type="url" spellcheck="false" placeholder="wss://…">
+      <button type="submit">Connect</button>
+      <button type="button" class="ghost" id="pause">Pause</button>
+    </form>
+    <small>The node must support eth_subscribe with newPendingTransactions. A public node sees only part of the mempool, so many block transactions never enter this tank.</small>
+  </div>
+</section>
+</main>
+
+<script>
+{
+const DEFAULT_EP = 'wss://ethereum-rpc.publicnode.com';
+const WHALE = 10, MAX_FISH = 450, MAX_AGE = 15 * 60e3;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = id => document.getElementById(id);
+const cv = $('tank'), wrap = $('tankwrap'), tip = $('tip');
+let ctx = cv.getContext('2d');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let W = 0, H = 0, dpr = 1, bg = null, glass = null, paused = false, kelp = [];
+const fish = new Map();
+const fx = [];
+let eaten = 0, hover = null, pinned = null;
+const blocks = [];
+
+/* ---------- species, size, colour ---------- */
+const SPECIES = [
+  {key: 'fry',     name: 'Fry',       range: '0 ETH',        note: 'Token moves and contract calls', test: e => e === 0,           eth: 0},
+  {key: 'reef',    name: 'Reef fish', range: 'Up to 1 ETH',  note: 'Everyday payments',              test: e => e > 0 && e < 1,    eth: .08},
+  {key: 'grouper', name: 'Grouper',   range: '1 to 10 ETH',  note: 'Serious transfers',              test: e => e >= 1 && e < WHALE, eth: 4},
+  {key: 'whale',   name: 'Whale',     range: '10 ETH or more', note: 'Rare, and slow to swim',       test: e => e >= WHALE,        eth: 40}
+];
+const speciesOf = e => SPECIES.find(s => s.test(e));
+function radius(eth){
+  if (eth >= WHALE) return Math.min(95, 42 + 22 * Math.log10(eth / WHALE + 1));
+  return 6 + 9 * Math.log10(1 + eth * 100);
+}
+function tint(tipGwei){ // silver-blue for small tips, gold for big ones
+  const k = Math.max(0, Math.min(1, Math.log10(1 + tipGwei) / 1.3));
+  return k < .45 ? {h: 205 - 10 * k, s: 18 + 50 * k} : {h: 48 - 36 * (k - .45), s: 70 + 25 * k};
+}
+const fmtEth = e => e === 0 ? '0 ETH' : e < 0.001 ? 'under 0.001 ETH' : e < 10 ? e.toFixed(3).replace(/\.?0+$/, '') + ' ETH' : Math.round(e).toLocaleString() + ' ETH';
+
+/* ---------- canvas sizing and scenery ---------- */
+function resize(){
+  dpr = Math.min(2, devicePixelRatio || 1);
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  bg = document.createElement('canvas'); bg.width = cv.width; bg.height = cv.height;
+  const b = bg.getContext('2d'); b.scale(dpr, dpr);
+  let g = b.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#0f6a76'); g.addColorStop(.55, '#08414a'); g.addColorStop(1, '#03161b');
+  b.fillStyle = g; b.fillRect(0, 0, W, H);
+  // soft caustic patches near the surface
+  for (let i = 0; i < Math.round(W / 60); i++){
+    const x = Math.random() * W, y = Math.random() * H * .35, r = 30 + Math.random() * 70;
+    const c = b.createRadialGradient(x, y, 0, x, y, r);
+    c.addColorStop(0, 'rgba(190,245,240,.07)'); c.addColorStop(1, 'rgba(190,245,240,0)');
+    b.fillStyle = c; b.beginPath(); b.ellipse(x, y, r * 1.6, r, 0, 0, 6.283); b.fill();
+  }
+  // surface line
+  b.fillStyle = 'rgba(210,250,245,.18)'; b.fillRect(0, 0, W, 3);
+  // far rocks, two layers
+  for (const [col, base, amp] of [['#0a3a42', 70, 34], ['#072b31', 40, 20]]){
+    b.fillStyle = col; b.beginPath(); b.moveTo(0, H);
+    const s = Math.random() * 100;
+    for (let x = 0; x <= W + 30; x += 30) b.lineTo(x, H - base - amp * Math.sin((x + s) / 110) - amp * .5 * Math.sin((x + s) / 37));
+    b.lineTo(W, H); b.fill();
+  }
+  // sand with pebbles
+  g = b.createLinearGradient(0, H - 30, 0, H); g.addColorStop(0, '#b59d6c'); g.addColorStop(1, '#6d5b3a');
+  b.fillStyle = g; b.beginPath(); b.moveTo(0, H);
+  for (let x = 0; x <= W + 30; x += 30) b.lineTo(x, H - 20 - 6 * Math.sin(x / 70));
+  b.lineTo(W, H); b.fill();
+  for (let i = 0; i < W / 9; i++){
+    b.fillStyle = Math.random() < .5 ? '#8f7a52' : '#d1bd8e';
+    b.beginPath(); b.ellipse(Math.random() * W, H - 4 - Math.random() * 13, 1 + Math.random() * 3, 1 + Math.random() * 1.6, 0, 0, 6.283); b.fill();
+  }
+  // glass: darker edges, a pale reflection
+  glass = document.createElement('canvas'); glass.width = cv.width; glass.height = cv.height;
+  const q = glass.getContext('2d'); q.scale(dpr, dpr);
+  g = q.createLinearGradient(0, 0, W, 0);
+  g.addColorStop(0, 'rgba(0,10,14,.45)'); g.addColorStop(.06, 'rgba(0,10,14,0)'); g.addColorStop(.94, 'rgba(0,10,14,0)'); g.addColorStop(1, 'rgba(0,10,14,.45)');
+  q.fillStyle = g; q.fillRect(0, 0, W, H);
+  q.fillStyle = 'rgba(255,255,255,.035)'; q.beginPath(); q.moveTo(W * .62, 0); q.lineTo(W * .72, 0); q.lineTo(W * .56, H); q.lineTo(W * .5, H); q.fill();
+  const n = Math.max(5, Math.round(W / 110));
+  kelp = Array.from({length: n}, (_, i) => ({
+    x: (i + .2 + Math.random() * .6) * W / n, h: 70 + Math.random() * Math.min(220, H * .42),
+    w: 7 + Math.random() * 6, p: Math.random() * 6, c: ['#2f7d55', '#3b8f5c', '#25694a'][i % 3]
+  }));
+  for (const f of fish.values()) f.by = Math.min(f.by, H - 45 - f.r);
+}
+const ro = new ResizeObserver(resize); ro.observe(wrap);
+
+function drawKelp(t){
+  for (const k of kelp){
+    const pts = [];
+    for (let i = 0; i <= 8; i++){ const y = H - 14 - k.h * i / 8; pts.push([k.x + (reduce ? 0 : Math.sin(t * 1.1 + k.p + i * .55) * i * 2.2), y]); }
+    ctx.fillStyle = k.c; ctx.beginPath();
+    pts.forEach(([x, y], i) => { const w = k.w * (1 - i / 9); i ? ctx.lineTo(x - w / 2, y) : ctx.moveTo(x - w / 2, y); });
+    for (let i = pts.length - 1; i >= 0; i--){ const [x, y] = pts[i], w = k.w * (1 - i / 9); ctx.lineTo(x + w / 2, y); }
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(200,255,220,.18)'; ctx.lineWidth = 1.2; ctx.beginPath();
+    pts.forEach(([x, y], i) => i ? ctx.lineTo(x - k.w * (1 - i / 9) / 2 + 1, y) : ctx.moveTo(x - k.w / 2 + 1, y)); ctx.stroke();
+  }
+}
+
+/* ---------- fish ---------- */
+function addFish(tx){
+  if (fish.has(tx.hash)) return;
+  if (fish.size >= MAX_FISH){
+    let old = null; for (const f of fish.values()) if (!f.dead && !f.whale && (!old || f.born < old.born)) old = f;
+    if (old) fish.delete(old.hash);
+  }
+  const eth = tx.eth, r = radius(eth), whale = eth >= WHALE, dir = Math.random() < .5 ? 1 : -1;
+  const top = 34 + r, bot = H - 55 - r;
+  const by = whale ? bot - Math.random() * (bot - top) * .5 : top + Math.random() * Math.max(10, bot - top);
+  fish.set(tx.hash, {
+    ...tx, r, whale, dir, face: dir, by, y: by, sp: speciesOf(eth).key,
+    x: r + Math.random() * Math.max(10, W - 2 * r),
+    v: (whale ? 16 : 70 - r * 1.4) * (.75 + Math.random() * .5),
+    ph: Math.random() * 6.28, tint: tint(tx.tip), born: performance.now(), dead: 0
+  });
+}
+
+function drawFish(f, t){
+  const r = f.r, wig = reduce ? 0 : Math.sin(t * (f.whale ? 2 : 9) + f.ph);
+  ctx.save(); ctx.translate(f.x, f.y); ctx.scale(f.face, 1);
+  const age = performance.now() - f.born; if (age < 700) ctx.globalAlpha = age / 700;
+  if (f.dead){ const k = Math.min(1, (t * 1000 - f.dead) / 350); ctx.globalAlpha = 1 - k; ctx.scale(1 - k * .5, 1 - k * .5); }
+  if (f.whale) drawWhale(r, wig, f);
+  else {
+    const {h, s} = f.tint, L = `hsl(${h} ${s}% 70%)`, M = `hsl(${h} ${s}% 52%)`, D = `hsl(${h} ${Math.min(90, s + 10)}% 30%)`;
+    ctx.fillStyle = D; ctx.beginPath();
+    ctx.moveTo(-r * .8, 0); ctx.quadraticCurveTo(-r * 1.4, -r * .2 + wig * r * .15, -r * 1.75, -r * .7 + wig * r * .2);
+    ctx.quadraticCurveTo(-r * 1.45, wig * r * .15, -r * 1.75, r * .7 + wig * r * .2);
+    ctx.quadraticCurveTo(-r * 1.4, r * .2, -r * .8, 0); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-r * .4, -r * .5); ctx.quadraticCurveTo(-r * .05, -r * 1.05, r * .35, -r * .52); ctx.fill();
+    const g = ctx.createLinearGradient(0, -r * .62, 0, r * .62); g.addColorStop(0, L); g.addColorStop(.55, M); g.addColorStop(1, D);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 0, r * 1.05, r * .62, 0, 0, 6.283); ctx.fill();
+    if (f.sp === 'grouper'){ // bands
+      ctx.save(); ctx.clip(); ctx.fillStyle = 'rgba(10,20,25,.22)';
+      for (let i = -1; i < 3; i++){ ctx.beginPath(); ctx.ellipse(i * r * .42 - r * .1, 0, r * .1, r * .7, 0, 0, 6.283); ctx.fill(); }
+      ctx.restore();
+    }
+    if (r > 7){
+      ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.beginPath(); ctx.ellipse(r * .1, -r * .3, r * .6, r * .12, -.05, 0, 6.283); ctx.fill();
+      ctx.strokeStyle = D; ctx.lineWidth = Math.max(1, r * .05); ctx.beginPath(); ctx.arc(r * .35, 0, r * .4, -.9, .9); ctx.stroke();
+    }
+    ctx.fillStyle = '#f5fbfa'; ctx.beginPath(); ctx.arc(r * .62, -r * .12, Math.max(1.4, r * .16), 0, 6.283); ctx.fill();
+    ctx.fillStyle = '#04161a'; ctx.beginPath(); ctx.arc(r * .66, -r * .12, Math.max(.9, r * .09), 0, 6.283); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawWhale(r, wig, f){
+  const L = r * 2.3, body = '#3d6a86', dark = '#22445a', belly = '#d6e6e6';
+  ctx.fillStyle = dark; ctx.save(); ctx.translate(-L * .95, -r * .05); ctx.rotate(wig * .18);
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-r * .3, -r * .5, -r * .85, -r * .62); ctx.quadraticCurveTo(-r * .45, -r * .1, -r * .55, 0);
+  ctx.quadraticCurveTo(-r * .45, r * .1, -r * .85, r * .62); ctx.quadraticCurveTo(-r * .3, r * .5, 0, 0); ctx.fill(); ctx.restore();
+  const g = ctx.createLinearGradient(0, -r * .7, 0, r * .6); g.addColorStop(0, '#5c8eab'); g.addColorStop(1, body);
+  ctx.fillStyle = g; ctx.beginPath();
+  ctx.moveTo(L * .55, -r * .05);
+  ctx.bezierCurveTo(L * .5, -r * .8, -L * .3, -r * .75, -L * .95, -r * .12);
+  ctx.lineTo(-L * .95, r * .05);
+  ctx.bezierCurveTo(-L * .4, r * .45, L * .3, r * .75, L * .55, -r * .05); ctx.fill();
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = belly; ctx.beginPath(); ctx.ellipse(L * .1, r * .55, L * .55, r * .42, 0, 0, 6.283); ctx.fill();
+  ctx.strokeStyle = 'rgba(34,68,90,.35)'; ctx.lineWidth = 1.2;
+  for (let i = 1; i < 5; i++){ ctx.beginPath(); ctx.moveTo(L * .5, r * .05 + i * r * .09); ctx.lineTo(-L * .05, r * .2 + i * r * .1); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(255,255,255,.12)';
+  for (let i = 0; i < 9; i++){ ctx.beginPath(); ctx.arc(-L * .6 + i * L * .13, -r * .35 + Math.sin(i * 2.1) * r * .12, r * .04, 0, 6.283); ctx.fill(); }
+  ctx.restore();
+  ctx.fillStyle = dark; ctx.beginPath(); ctx.moveTo(L * .12, r * .25); ctx.quadraticCurveTo(-L * .05, r * (.75 + wig * .08), -L * .2, r * (.7 + wig * .1)); ctx.quadraticCurveTo(0, r * .45, L * .12, r * .25); ctx.fill();
+  ctx.strokeStyle = 'rgba(220,240,255,.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(L * .4, -r * .45); ctx.quadraticCurveTo(0, -r * .7, -L * .5, -r * .38); ctx.stroke();
+  ctx.fillStyle = '#0b1a26'; ctx.beginPath(); ctx.arc(L * .3, r * .08, Math.max(2, r * .06), 0, 6.283); ctx.fill();
+  const ph = ((performance.now() / 1000 + f.ph) % 9);
+  if (!reduce && ph < 1.2 && f.x !== undefined){
+    ctx.fillStyle = 'rgba(200,240,255,.5)';
+    for (let i = 0; i < 7; i++){ const a = -1.57 + (i - 3) * .22, d = r * (.3 + ph * .6); ctx.beginPath(); ctx.arc(L * .25 + Math.cos(a) * d * .6, -r * .6 + Math.sin(a) * d, 2 + r * .04, 0, 6.283); ctx.fill(); }
+  }
+}
+
+function drawChomp(c, now){
+  const k = (now - c.t) / 380; if (k < 0) return true;
+  if (k > 1) return false;
+  const r = c.r * 1.5 + 6, open = Math.max(0, 1 - k * 1.6) * .9 + .02;
+  ctx.save(); ctx.translate(c.x, c.y); ctx.globalAlpha = 1 - Math.max(0, k - .7) / .3;
+  ctx.fillStyle = '#f2546b';
+  for (const s of [-1, 1]){
+    ctx.save(); ctx.scale(1, s); ctx.rotate(-open * .6);
+    ctx.beginPath(); ctx.moveTo(-r, 0); ctx.quadraticCurveTo(-r * .2, -r * 1.1, r * .6, -r * .2); ctx.lineTo(r * .6, 0);
+    for (let i = 0; i < 4; i++){ const x = r * .6 - (i + 1) * r * .4; ctx.lineTo(x + r * .2, -r * .02); ctx.lineTo(x, r * .18); }
+    ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+  ctx.restore(); return true;
+}
+
+/* ---------- loop ---------- */
+let lastT = performance.now();
+function frame(now){
+  const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
+  const t = now / 1000;
+  if (!W){ requestAnimationFrame(frame); return; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.drawImage(bg, 0, 0, W, H);
+  drawKelp(t);
+  const list = [...fish.values()].sort((a, b) => a.r - b.r);
+  for (const f of list){
+    if (!paused && !f.dead){
+      f.x += f.dir * f.v * (reduce ? .5 : 1) * dt;
+      if (f.dir > 0 && f.x > W + f.r * 2.4) f.dir = -1;
+      if (f.dir < 0 && f.x < -f.r * 2.4) f.dir = 1;
+      f.face += (f.dir - f.face) * Math.min(1, dt * 4);
+      if (Math.abs(f.face) < .08) f.face = f.dir * .08;
+      f.y = f.by + (reduce ? 0 : Math.sin(t * .7 + f.ph) * Math.min(18, 4 + f.r * .3));
+      if (now - f.born > MAX_AGE) f.dead = now;
+    }
+    if (f.dead && now - f.dead > 400){ fish.delete(f.hash); continue; }
+    drawFish(f, t);
+  }
+  const sel = pinned || hover;
+  if (sel){ ctx.strokeStyle = '#e6ece4'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(sel.x, sel.y, (sel.whale ? sel.r * 2.4 : sel.r * 1.9) + 4, 0, 6.283); ctx.stroke(); ctx.setLineDash([]); }
+  for (let i = fx.length - 1; i >= 0; i--){
+    const e = fx[i];
+    if (e.kind === 'chomp'){
+      if (!drawChomp(e, now)) fx.splice(i, 1);
+      else if (!e.bit && now - e.t > 180){ e.bit = 1; const f = fish.get(e.hash); if (f){ f.dead = now; for (let j = 0; j < 4 + Math.min(10, f.r / 3); j++) fx.push({kind: 'bub', x: f.x + (Math.random() - .5) * f.r, y: f.y, r: 1.5 + Math.random() * 3, v: 30 + Math.random() * 50, t: now}); } }
+    } else {
+      e.y -= e.v * dt; e.x += Math.sin(t * 3 + e.v) * .3;
+      ctx.strokeStyle = 'rgba(210,250,245,.7)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 6.283); ctx.stroke();
+      if (e.y < -10 || now - e.t > 4000) fx.splice(i, 1);
+    }
+  }
+  ctx.drawImage(glass, 0, 0, W, H);
+  if (sel) placeTip(sel);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* ---------- tooltip ---------- */
+function hit(x, y){
+  let best = null, bd = Infinity;
+  for (const f of fish.values()){
+    if (f.dead) continue;
+    const rx = f.whale ? f.r * 2.4 : f.r * 1.6 + 6, ry = f.whale ? f.r * .8 : f.r + 6;
+    const d = ((x - f.x) / rx) ** 2 + ((y - f.y) / ry) ** 2;
+    if (d < 1 && d * f.r < bd * (best ? best.r : 1)) { best = f; bd = d; }
+  }
+  return best;
+}
+function tipHTML(f){
+  const s = speciesOf(f.eth);
+  return `<b>${esc(fmtEth(f.eth))}</b>${esc(s.name)}, waiting ${esc(Math.round((performance.now() - f.born) / 1000))}s<br>Tip of ${esc(f.tip.toFixed(2))} gwei<br>To ${esc(f.to ? f.to.slice(0, 8) + '…' + f.to.slice(-4) : 'a new contract')}<br>` +
+    (f.demo ? 'Simulated transaction' : `<a href="https://etherscan.io/tx/${esc(f.hash)}" target="_blank" rel="noopener">View on Etherscan</a>`);
+}
+let tipFor = null, tipAt = 0;
+function placeTip(f){
+  if (!fish.has(f.hash) || f.dead){ hover = pinned = null; tip.style.display = 'none'; tip.classList.remove('pinned'); return; }
+  const now = performance.now();
+  if (tipFor !== f || now - tipAt > 500){ tip.innerHTML = tipHTML(f); tipFor = f; tipAt = now; }
+  tip.style.display = 'block';
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = f.x + 18, y = f.y - h - 14;
+  if (x + w > W - 8) x = f.x - w - 18;
+  if (y < 8) y = f.y + 18;
+  tip.style.left = Math.max(8, x) + 'px'; tip.style.top = Math.min(H - h - 8, y) + 'px';
+}
+const pos = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+cv.addEventListener('pointermove', e => { if (pinned) return; hover = hit(...pos(e)); if (!hover) tip.style.display = 'none'; });
+cv.addEventListener('pointerleave', () => { if (!pinned){ hover = null; tip.style.display = 'none'; } });
+cv.addEventListener('click', e => {
+  const f = hit(...pos(e));
+  pinned = f; hover = f; tip.classList.toggle('pinned', !!f);
+  if (!f) tip.style.display = 'none';
+});
+
+/* ---------- species guide ---------- */
+$('species').innerHTML = SPECIES.map(s => `<figure><canvas id="sp-${s.key}"></canvas><figcaption><b>${esc(s.name)}</b>${esc(s.range)}. ${esc(s.note)}.<span><strong id="n-${s.key}">0</strong>in the tank</span></figcaption></figure>`).join('');
+for (const s of SPECIES){
+  const c = $('sp-' + s.key), whale = s.eth >= WHALE, r = whale ? 13 : radius(s.eth) * .85;
+  const w = whale ? 76 : r * 3.6 + 10, h = whale ? 40 : r * 2.4 + 8, d = Math.min(2, devicePixelRatio || 1);
+  c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px';
+  const k = c.getContext('2d'); k.scale(d, d);
+  const f = {x: whale ? w * .6 : w * .56, y: h / 2, r, whale, sp: s.key, face: 1, ph: 0, tint: tint(s.key === 'grouper' ? 8 : 1.5), born: -1e9, dead: 0};
+  const real = ctx; ctx = k; try { drawFish(f, 0); } finally { ctx = real; }
+}
+
+/* ---------- counts and feeding log ---------- */
+function stats(){
+  let eth = 0, n = 0; const per = {fry: 0, reef: 0, grouper: 0, whale: 0};
+  for (const f of fish.values()) if (!f.dead){ n++; eth += f.eth; per[f.sp]++; }
+  $('cSwim').textContent = n.toLocaleString();
+  $('cEth').textContent = eth < 100 ? eth.toFixed(2) : Math.round(eth).toLocaleString();
+  $('cEaten').textContent = eaten.toLocaleString();
+  for (const k in per) $('n-' + k).textContent = per[k].toLocaleString();
+}
+setInterval(stats, 500);
+
+let toastT;
+function feed(num, hashes){
+  const victims = [];
+  for (const h of hashes){ const f = fish.get(h); if (f && !f.dead) victims.push(f); }
+  victims.sort((a, b) => a.x - b.x);
+  const now = performance.now(), span = Math.min(1600, victims.length * 25);
+  victims.forEach((f, i) => {
+    const c = {kind: 'chomp', hash: f.hash, r: f.whale ? f.r * 1.4 : f.r, t: now + (victims.length > 1 ? span * i / (victims.length - 1) : 0)};
+    Object.defineProperty(c, 'x', {get: () => f.x}); Object.defineProperty(c, 'y', {get: () => f.y});
+    fx.push(c);
+  });
+  eaten += victims.length;
+  blocks.unshift({num, ate: victims.length, total: hashes.length});
+  blocks.length = Math.min(blocks.length, 8);
+  $('blocks').innerHTML = blocks.map(b => `<div class="blk"><span>Block ${esc(b.num.toLocaleString())}</span><div class="bar"><i style="width:${b.total ? Math.max(b.ate ? 2 : 0, 100 * b.ate / b.total).toFixed(1) : 0}%"></i></div><em>${esc(b.ate)} of ${esc(b.total)}</em></div>`).join('');
+  const t = $('toast'); t.innerHTML = `Block ${esc(num.toLocaleString())} ate <b>${esc(victims.length)} fish</b>`;
+  t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3500);
+  stats();
+}
+
+/* ---------- live feed ---------- */
+const hexEth = v => { try { return Number(BigInt(v || '0x0') / 10n ** 12n) / 1e6; } catch { return 0; } };
+const gwei = v => { try { return Number(BigInt(v || '0x0')) / 1e9; } catch { return 0; } };
+function txFrom(o){
+  if (!o || !o.hash) return null;
+  return {hash: o.hash, eth: hexEth(o.value), to: o.to, tip: gwei(o.maxPriorityFeePerGas ?? o.gasPrice)};
+}
+
+let ws = null, mode = 'off', demoTimer = null, rpcId = 10, pendingCalls = new Map(), hashQueue = [];
+const ABOUT = $('about').textContent;
+function setStatus(cls, text){
+  $('dot').className = cls; $('stxt').textContent = text;
+  $('about').textContent = cls === 'demo' ? 'These fish are simulated: the tank couldn’t reach an Ethereum node. It keeps trying every 30 seconds, or you can set another node below.' : ABOUT;
+}
+
+let currentUrl = DEFAULT_EP, retryTimer = null;
+function connect(url){
+  currentUrl = url; clearInterval(retryTimer); retryTimer = null;
+  stopDemo(); if (ws){ ws.onclose = null; ws.close(); ws = null; }
+  setStatus('', 'Connecting to Ethereum…');
+  let opened = false;
+  try { ws = new WebSocket(url); } catch { startDemo(); return; }
+  const guard = setTimeout(() => { if (!opened){ ws && ws.close(); startDemo(); } }, 6000);
+  ws.onopen = () => {
+    opened = true; clearTimeout(guard); mode = 'live';
+    const host = (() => { try { return new URL(url).host; } catch { return url; } })();
+    setStatus('live', 'Live from mainnet, via ' + host);
+    send('eth_subscribe', ['newPendingTransactions', true]);
+    send('eth_subscribe', ['newHeads']);
+  };
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.id && pendingCalls.has(m.id)){ const cb = pendingCalls.get(m.id); pendingCalls.delete(m.id); cb(m.result); return; }
+    const r = m.params && m.params.result; if (!r) return;
+    if (typeof r === 'string'){ if (hashQueue.length < 60) hashQueue.push(r); return; }
+    if (r.number && r.parentHash){ const num = parseInt(r.number, 16); send('eth_getBlockByNumber', [r.number, false], b => b && b.transactions && feed(num, b.transactions)); return; }
+    if (!paused){ const tx = txFrom(r); tx && addFish(tx); }
+  };
+  ws.onerror = () => {};
+  ws.onclose = () => { clearTimeout(guard); if (!opened) startDemo(); else { setStatus('', 'Connection dropped. Reconnecting…'); setTimeout(() => mode === 'live' && connect(url), 3000); } };
+}
+function send(method, params, cb){ const id = ++rpcId; if (cb) pendingCalls.set(id, cb); ws.send(JSON.stringify({jsonrpc: '2.0', id, method, params})); }
+setInterval(() => {
+  if (mode !== 'live' || !ws || ws.readyState !== 1 || paused) return;
+  for (let i = 0; i < 4 && hashQueue.length; i++) send('eth_getTransactionByHash', [hashQueue.shift()], o => { const tx = txFrom(o); tx && addFish(tx); });
+}, 400);
+
+/* ---------- demo water ---------- */
+let demoBlock = 21_400_000 + Math.floor(Math.random() * 9000);
+function fakeTx(){
+  const u = Math.random();
+  const whales = [...fish.values()].filter(f => f.whale && !f.dead).length;
+  const eth = u < .55 ? 0 : (u < .996 || whales >= 2) ? 10 ** (-3 + Math.random() * 3.2) : 10 + Math.random() ** 3 * 900;
+  const hex = () => Math.floor(Math.random() * 16).toString(16);
+  return {hash: '0x' + Array.from({length: 64}, hex).join(''), to: '0x' + Array.from({length: 40}, hex).join(''), eth, tip: Math.random() ** 2 * 6, demo: true};
+}
+function startDemo(){
+  if (mode === 'demo') return; mode = 'demo'; ws = null;
+  setStatus('demo', 'Simulated fish, not live data');
+  retryTimer = setInterval(() => { // quietly check whether the node is reachable again
+    let p; try { p = new WebSocket(currentUrl); } catch { return; }
+    const t = setTimeout(() => p.close(), 8000);
+    p.onopen = () => { clearTimeout(t); p.close(); for (const f of fish.values()) fish.delete(f.hash); connect(currentUrl); };
+    p.onerror = () => {};
+  }, 30000);
+  for (let i = 0; i < 70; i++) addFish(fakeTx());
+  let tick = 0;
+  demoTimer = setInterval(() => {
+    if (paused) return;
+    for (let i = 0, n = 1 + (Math.random() * 3 | 0); i < n; i++) addFish(fakeTx());
+    if (++tick % 30 === 0){
+      const pool = [...fish.values()].filter(f => !f.dead).sort((a, b) => b.tip - a.tip);
+      const take = pool.slice(0, Math.floor(pool.length * (.35 + Math.random() * .25))).map(f => f.hash);
+      const extra = Array.from({length: 30 + (Math.random() * 60 | 0)}, (_, i) => 'x' + i);
+      feed(++demoBlock, take.concat(extra));
+    }
+  }, 400);
+}
+function stopDemo(){ clearInterval(demoTimer); demoTimer = null; if (mode === 'demo') for (const f of fish.values()) if (f.demo) fish.delete(f.hash); mode = 'off'; }
+
+/* ---------- controls ---------- */
+let saved = null; try { saved = localStorage.getItem('aq-ep'); } catch {}
+$('ep').value = saved || DEFAULT_EP;
+$('epform').addEventListener('submit', e => {
+  e.preventDefault(); const u = $('ep').value.trim() || DEFAULT_EP;
+  try { localStorage.setItem('aq-ep', u); } catch {}
+  for (const f of fish.values()) fish.delete(f.hash);
+  connect(u);
+});
+$('pause').addEventListener('click', () => { paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause'; });
+
+connect($('ep').value);
+}
+</script>
+</body>
+</html>
